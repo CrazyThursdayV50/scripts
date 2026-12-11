@@ -1,10 +1,49 @@
 services:
+  # 一次性初始化。Gateway 启动前必须已存在含 gateway.mode=local 的配置，
+  # 否则 Gateway 会以 exit 78 反复重启。这里先检查再按需写 baseline 配置。
+  # 第二次 up 时配置已完整，脚本直接 exit 0 跳过，不会和持锁的 Gateway 冲突。
+  openclaw-init:
+    image: ghcr.io/openclaw/openclaw:latest
+    restart: "no"
+    env_file: ${ENV_FILE}
+    entrypoint: ["sh", "-lc"]
+    command:
+      - |
+        node -e '
+          const fs = require("fs");
+          try {
+            const c = JSON.parse(fs.readFileSync(process.env.OPENCLAW_CONFIG_PATH, "utf8"));
+            if (c.gateway && c.gateway.mode) {
+              console.log("openclaw config 完整，跳过初始化");
+              process.exit(0);
+            }
+            console.log("openclaw config 缺 gateway.mode，执行修复");
+          } catch (e) {
+            console.log("openclaw config 缺失或无法解析，执行初始化");
+          }
+          process.exit(10);
+        ' || node dist/index.js setup --baseline
+    volumes:
+      - openclaw_state:/home/node/.openclaw
+      - openclaw_auth:/home/node/.config/openclaw
+    # 只读写本地文件，不需要任何网络。
+    # 显式声明 none 可避免 compose 额外创建项目专用的 default 网络。
+    network_mode: none
+    cap_drop:
+      - NET_RAW
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+
   openclaw-gateway:
     container_name: openclaw-gateway
     image: ghcr.io/openclaw/openclaw:latest
     restart: unless-stopped
     init: true
     env_file: ${ENV_FILE}
+    depends_on:
+      openclaw-init:
+        condition: service_completed_successfully
     command:
       - node
       - dist/index.js
