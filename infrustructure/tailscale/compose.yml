@@ -1,0 +1,35 @@
+services:
+  tailscale:
+    container_name: tailscale
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    hostname: tailscale
+    env_file: ${ENV_FILE}
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    networks:
+      general:
+        aliases:
+          - tailscale
+    mem_limit: 256M
+    memswap_limit: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: 10
+
+volumes:
+  tailscale_state:
+    driver: local
+
+networks:
+  general:
+    name: ${NETWORK_NAME}
+    external: true
